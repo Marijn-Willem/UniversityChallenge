@@ -1,7 +1,8 @@
 package http.html
 
-import db.conn.{DbManager, SeasonManager, SeasonTeamManager}
-import db.model.Model.SeasonTeam
+import db.conn.{DbManager, SeasonManager, SeasonTeamManager, SeasonTeamRoundManager}
+import db.model.Model.{SeasonTeam, SeasonTeamRound}
+import db.model.Model.Round.roundIdFirstRound
 
 import java.sql.Statement
 
@@ -25,6 +26,7 @@ object SeasonTeamHtmlBuilder {
 
   def getResultInsertSeasonTeam(seasonId: Int, teamId: Int): String = DbManager.getStringFromStatement((stat: Statement) => {
     new SeasonTeamManager(stat).insert(SeasonTeam(seasonId, teamId))
+    new SeasonTeamRoundManager(stat).insert(SeasonTeamRound(seasonId, teamId, roundIdFirstRound))
 
     "Insert successful"
   })

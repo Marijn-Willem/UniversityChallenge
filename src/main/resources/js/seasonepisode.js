@@ -1,9 +1,5 @@
 const dateRegex = /\d{8}/;
 
-const seasonEpisodeOptionsLoader = new ElementLoader('selEpId', function () {
-    return getLoaderUrl('options')
-}, null);
-
 const seasonEpisodeTableLoader = new ElementLoader('tblEp', function () {
     return getLoaderUrl('table');
 }, null);
@@ -21,6 +17,8 @@ const updateLoader = new ElementLoader('divUpd', function () {
     const s1 = document.getElementById('s1').value;
     const s2 = document.getElementById('s2').value;
     const dt = document.getElementById('dt').value;
+    const t1w = getValueFromCheckbox('t1w');
+    const lr = getValueFromCheckbox('lr');
 
     if (doCheckAndAlert(checkNumericOrEmpty(s1), 'Invalid numeric value score 1') &&
         doCheckAndAlert(checkNumericOrEmpty(s2), 'Invalid numeric value score 2') &&
@@ -31,6 +29,7 @@ const updateLoader = new ElementLoader('divUpd', function () {
         url = appendIfNonEmpty(url, 's1', s1);
         url = appendIfNonEmpty(url, 's2', s2);
         url = appendIfNonEmpty(url, 'dt', dt);
+        url = `${url}&t1w=${t1w}&lr=${lr}`;
 
         return url;
     }
@@ -39,7 +38,6 @@ const updateLoader = new ElementLoader('divUpd', function () {
 }, null);
 
 function loadSeasonEpisodeData() {
-    seasonEpisodeOptionsLoader.loadElement();
     seasonEpisodeTableLoader.loadElement();
 }
 
@@ -47,29 +45,42 @@ function insertSeasonEpisodes() {
     insertSeasonEpisodeLoader.loadElement();
 }
 
-function goToManageSeasonEpisode() {
+function goToManageSeasonEpisode(eid) {
     const sid = document.getElementById('inpSeasId').value;
-    const eid = document.getElementById('selEpId').value;
 
     goToUrl('seasonepisode/manage', `sid=${sid}&eid=${eid}`);
 }
 
 function handleUpd() {
+    setTeam1Win();
     updateLoader.loadElement();
+}
+
+function setTeam1Win() {
+    const s1 = document.getElementById('s1').value;
+    const s2 = document.getElementById('s2').value;
+    const dt = document.getElementById('dt').value;
+
+    if (checkNumeric(s1) && checkNumeric(s2) && checkDate(dt))
+        document.getElementById('t1w').checked = parseInt(s1) > parseInt(s2);
 }
 
 function getLoaderUrl(specificPart) {
     const sid = document.getElementById('inpSeasId').value;
-    const eid = document.getElementById('inpEpId').value;
-    
-    let url = `/seasonepisode/${specificPart}?sid=${sid}`;
-    url = appendIfNonEmpty(url, 'eid', eid);
-    
-    return url;
+
+    return `/seasonepisode/${specificPart}?sid=${sid}`;
+}
+
+function checkNumeric(str) {
+    return !isEmptyOrNull(str) && !isNaN(parseInt(str));
 }
 
 function checkNumericOrEmpty(str) {
     return isEmptyOrNull(str) || !isNaN(parseInt(str));
+}
+
+function checkDate(str) {
+    return !isEmptyOrNull(str) && dateRegex.test(str);
 }
 
 function checkDateOrEmpty(str) {

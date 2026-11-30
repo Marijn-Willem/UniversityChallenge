@@ -70,10 +70,12 @@ object HtmlUtil {
     s"<option value=\"$id\"$attrSel>${getStringFromOption(entity.name)}</option>\n"
   }
 
-  def getInpIdInput(id: Option[Int]): String = getHiddenInput("inpId", id)
+  def getCheckbox(id: String, b: Boolean, disabled: Boolean = false): String =
+    s"<input id=\"$id\" type=\"checkbox\"${if (b) " checked=\"checked\"" else ""}" +
+      s"${if (disabled) " disabled=\"disabled\"" else ""} />"
 
-  def getHiddenInput(id: String, value: Option[Int]): String = s"<input id=\"$id\" type=\"hidden\" value=\"" +
-    s"${getStringFromOption(value.map(_.toString))}\" />\n"
+  def getInpIdInput(id: Option[Int]): String = s"<input id=\"inpId\" type=\"hidden\" value=\"" +
+    s"${getStringFromOption(id.map(_.toString))}\" />\n"
 
   def getPortalUrl(entityName: String, id: Option[Int]): String = s"$entityName/portal" +
     s"${getStringFromOption(id.map(x => s"?id=$x"))}"

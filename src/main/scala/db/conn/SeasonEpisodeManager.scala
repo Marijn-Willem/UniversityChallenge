@@ -33,7 +33,8 @@ class SeasonEpisodeManager(stat: Statement) {
     val doInsert = !stat.executeQuery(s"SELECT 1 FROM seasonepisode WHERE seasonid = $seasonId").next()
 
     if (doInsert)
-      stat.execute(s"INSERT INTO seasonepisode (seasonid, episodeid) SELECT $seasonId, id FROM episode")
+      stat.execute(s"INSERT INTO seasonepisode (seasonid, episodeid, isteam1win, isloserinrepechage) " + 
+        s"SELECT $seasonId, id, FALSE, FALSE FROM episode")
 
     doInsert
   }
@@ -43,11 +44,14 @@ class SeasonEpisodeManager(stat: Statement) {
     s"team2id = ${getStringForIntUpdate(seasonEpisode.team2Id)}, " +
     s"score1 = ${getStringForIntUpdate(seasonEpisode.score1)}, " +
     s"score2 = ${getStringForIntUpdate(seasonEpisode.score2)}, " +
-    s"date = ${getStringForLocalDateUpdate(seasonEpisode.date)} " +
+    s"date = ${getStringForLocalDateUpdate(seasonEpisode.date)}, " +
+    s"isteam1win = ${getStringForBooleanUpdate(seasonEpisode.isTeam1Win)}, " +
+    s"isloserinrepechage = ${getStringForBooleanUpdate(seasonEpisode.isLoserInRepechage)} " +
     s"WHERE seasonid = ${seasonEpisode.seasonId} AND episodeid = ${seasonEpisode.episodeId}")
 
   private def getResultSet(seasonId: Int, episodeId: Option[Int]): ResultSet =
-    stat.executeQuery("SELECT seasonid, episodeid, team1id, team2id, score1, score2, \"date\" FROM seasonepisode " +
+    stat.executeQuery("SELECT seasonid, episodeid, team1id, team2id, score1, score2, \"date\", " + 
+      "isteam1win, isloserinrepechage FROM seasonepisode " +
       s"WHERE seasonid = $seasonId${getStringFromOption(episodeId.map(id => s" AND episodeid = $id"))}")
 
   private def getSeasonEpisodeFromResultSet(rs: ResultSet): SeasonEpisode =
@@ -58,7 +62,9 @@ class SeasonEpisodeManager(stat: Statement) {
       getOptionalIntFromResultSet(rs, "team2id"),
       getOptionalIntFromResultSet(rs, "score1"),
       getOptionalIntFromResultSet(rs, "score2"),
-      Option(rs.getDate("date")).map(_.toLocalDate)
+      Option(rs.getDate("date")).map(_.toLocalDate),
+      rs.getBoolean("isteam1win"),
+      rs.getBoolean("isloserinrepechage")
     )
 
   private def getOptionalIntFromResultSet(rs: ResultSet, colName: String): Option[Int] =
@@ -69,4 +75,6 @@ class SeasonEpisodeManager(stat: Statement) {
 
   private def getStringForLocalDateUpdate(maybeLocalDate: Option[LocalDate]): String =
     getStringFromOption(maybeLocalDate.map(ld => s"'${LocalDateUtil.toDelimitedString(ld, "-")}'"), "NULL::date")
+    
+  private def getStringForBooleanUpdate(b: Boolean): String = b.toString.toUpperCase
 }

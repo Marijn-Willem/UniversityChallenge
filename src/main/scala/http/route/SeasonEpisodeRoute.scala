@@ -8,13 +8,8 @@ import org.apache.pekko.http.scaladsl.server.Route
 object SeasonEpisodeRoute {
   val route: Route = concat(
     path("seasonepisode" / "portal") {
-      parameters("sid", "eid".?) { (sid, eid) =>
-        getStandardRoute(SeasonEpisodeHtmlBuilder.getHtmlSeasonEpisodePortal(sid.toInt, eid.map(_.toInt)))
-      }
-    },
-    path("seasonepisode" / "options") {
-      parameters("sid", "eid".?) { (sid, eid) =>
-        getStandardRoute(SeasonEpisodeHtmlBuilder.getSeasonEpisodeOptions(sid.toInt, eid.map(_.toInt)))
+      parameters("sid") { sid =>
+        getStandardRoute(SeasonEpisodeHtmlBuilder.getHtmlSeasonEpisodePortal(sid.toInt))
       }
     },
     path("seasonepisode" / "insert") {
@@ -28,9 +23,10 @@ object SeasonEpisodeRoute {
       }
     },
     path("seasonepisode" / "update") {
-      parameters("sid", "eid", "t1id".?, "t2id".?, "s1".?, "s2".?, "dt".?) { (sid, eid, t1id, t2id, s1, s2, dt) =>
+      parameters("sid", "eid", "t1id".?, "t2id".?, "s1".?, "s2".?, "dt".?, "t1w", "lr") { 
+        (sid, eid, t1id, t2id, s1, s2, dt, t1w, lr) =>
         getStandardRoute(SeasonEpisodeHtmlBuilder.getResultUpdateSeasonEpisode(sid.toInt, eid.toInt,
-          t1id.map(_.toInt), t2id.map(_.toInt), s1.map(_.toInt), s2.map(_.toInt), dt))
+          t1id.map(_.toInt), t2id.map(_.toInt), s1.map(_.toInt), s2.map(_.toInt), dt, t1w.toBoolean, lr.toBoolean))
       }
     },
     path("seasonepisode" / "table") {

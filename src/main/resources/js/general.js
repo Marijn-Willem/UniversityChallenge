@@ -42,6 +42,10 @@ function getOptionsUrl(entityName) {
     return url;
 }
 
+function getValueFromCheckbox(id) {
+    return document.getElementById(id).checked.toString();
+}
+
 function isEmptyOrNull(el) {
     return el === undefined || el === null || el === '';
 }
