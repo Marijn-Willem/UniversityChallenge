@@ -95,9 +95,17 @@ object SeasonEpisodeHtmlBuilder {
       val teamIds = new SeasonTeamRoundManager(stat).getTeamIds(seasonId, rId)
       val countThreshold = if (rId == roundIdQuarterFinal) 1 else 0
 
-      val teamIdsToShow = teamIds.filter(tId =>
-        getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes,
-          se => se.team1Id.contains(tId) || se.team2Id.contains(tId)) <= countThreshold)
+      def check(teamId: Int): Boolean = (rId == roundIdQuarterFinal &&
+        Seq(
+          (se: SeasonEpisode) => se.losingTeamId,
+          (se: SeasonEpisode) => se.winningTeamId
+        ).forall(f =>
+          getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes, se => f(se).contains(teamId)) <= 1
+        ))
+        || getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes,
+            se => se.team1Id.contains(teamId) || se.team2Id.contains(teamId)) == 0
+
+      val teamIdsToShow = teamIds.filter(check)
 
       if (teamIdsToShow.nonEmpty)
         new TeamManager(stat).getList(Some(s"id IN (${teamIdsToShow.mkString(",")})"))
