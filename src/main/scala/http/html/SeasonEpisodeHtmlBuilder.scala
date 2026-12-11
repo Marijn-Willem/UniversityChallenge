@@ -2,7 +2,7 @@ package http.html
 
 import db.conn.*
 import db.model.Model.Round.*
-import db.model.Model.SeasonEpisode.{getEpisodesForRound, getSeasonEpisodesOrdered, sliceEpisodesByRoundId, withHelpFields}
+import db.model.Model.SeasonEpisode.{getEpisodesForRound, getSeasonEpisodesOrdered, sliceEpisodesByRoundId}
 import db.model.Model.{City, SeasonEpisode, SeasonTeamRound, Team}
 import http.html.HtmlUtil.{getCheckbox, getSelectOption, withHtmlTemplate}
 import util.LocalDateUtil.{getLocalDateFromString, toDelimitedString}
@@ -24,9 +24,7 @@ object SeasonEpisodeHtmlBuilder {
   }, Seq("seasonepisode"), Some(s"season/portal?id=$seasonId"), Some(s"loadSeasonEpisodeData()"))
 
   def getHtmlManageSeasonEpisode(seasonId: Int, episodeId: Int): String = withHtmlTemplate((stat: Statement) => {
-    val seasonEpisode = withHelpFields(
-      new SeasonEpisodeManager(stat).getSeasonEpisode(seasonId, episodeId).get, stat
-    )
+    val seasonEpisode = new SeasonEpisodeManager(stat).getSeasonEpisode(seasonId, episodeId).get
     val teamList = getTeamListForSeasonEpisode(seasonEpisode, stat)
     val optionsTeam1 = teamList.map(getSelectOption(_, seasonEpisode.team1Id))
     val optionsTeam2 = teamList.map(getSelectOption(_, seasonEpisode.team2Id))
@@ -39,7 +37,7 @@ object SeasonEpisodeHtmlBuilder {
       s"${getStringFromOption(seasonEpisode.date.map(toDelimitedString(_, "")))}\" /></div>\n" +
     s"<div>Team 1 win: ${getCheckbox("t1w", seasonEpisode.isTeam1Win)}</div>\n" +
     s"<div>Loser in repechage: ${getCheckbox("lr", seasonEpisode.isLoserInRepechage,
-      !seasonEpisode.roundId.contains(roundIdFirstRound))}</div>\n" +
+      seasonEpisode.roundId != roundIdFirstRound)}</div>\n" +
     "<div><input type=\"button\" onclick=\"handleUpd();\" value=\"Update\" /></div>\n" +
     "<div id=\"divUpd\"></div>" +
     s"<input id=\"sid\" type=\"hidden\" value=\"$seasonId\" />\n" +
@@ -47,7 +45,6 @@ object SeasonEpisodeHtmlBuilder {
   }, Seq("seasonepisode"), Some(s"seasonepisode/portal?sid=$seasonId"))
 
   def getSeasonEpisodeTableRows(seasonId: Int): String = DbManager.getStringFromStatement((stat: Statement) => {
-    val episodes = new EpisodeManager(stat).getList()
     val teamIds = new SeasonTeamManager(stat).getTeamIdsForSeason(seasonId)
     val teams = new TeamManager(stat).getListForIds(teamIds)
     val cities = new CityManager(stat).getListForIds(teams.map(_.cityId))
@@ -79,9 +76,12 @@ object SeasonEpisodeHtmlBuilder {
                                    isLoserInRepechage: Boolean): String = DbManager.getStringFromStatement((stat: Statement) => {
     val seasonEpisode = SeasonEpisode(seasonId, episodeId, team1Id, team2Id, score1, score2,
       date.flatMap(getLocalDateFromString), isTeam1Win, isLoserInRepechage)
-    new SeasonEpisodeManager(stat).updateSeasonEpisode(seasonEpisode)
+    val seasonEpisodeManager = new SeasonEpisodeManager(stat)
 
-    handleUpdateSeasonEpisode(seasonEpisode, stat)
+    seasonEpisodeManager.updateSeasonEpisode(seasonEpisode)
+
+    val seasonEpisodeFromDb = seasonEpisodeManager.getSeasonEpisode(seasonId, episodeId).get
+    handleUpdateSeasonEpisode(seasonEpisodeFromDb, stat)
 
     "Update successful"
   })
@@ -89,29 +89,28 @@ object SeasonEpisodeHtmlBuilder {
   private def getTeamListForSeasonEpisode(seasonEpisode: SeasonEpisode, stat: Statement): Seq[Team] = {
     val seasonId = seasonEpisode.seasonId
     val episodeId = seasonEpisode.episodeId
+    val roundId = seasonEpisode.roundId
 
-    withHelpFields(seasonEpisode, stat).roundId.map { rId =>
-      val seasonEpisodes = getEpisodesForRound(seasonId, rId, stat)
-      val teamIds = new SeasonTeamRoundManager(stat).getTeamIds(seasonId, rId)
-      val countThreshold = if (rId == roundIdQuarterFinal) 1 else 0
+    val seasonEpisodes = getEpisodesForRound(seasonId, roundId, stat)
+    val teamIds = new SeasonTeamRoundManager(stat).getTeamIds(seasonId, roundId)
+    val countThreshold = if (roundId == roundIdQuarterFinal) 1 else 0
 
-      def check(teamId: Int): Boolean = (rId == roundIdQuarterFinal &&
-        Seq(
-          (se: SeasonEpisode) => se.losingTeamId,
-          (se: SeasonEpisode) => se.winningTeamId
-        ).forall(f =>
-          getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes, se => f(se).contains(teamId)) <= 1
-        ))
-        || getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes,
-            se => se.team1Id.contains(teamId) || se.team2Id.contains(teamId)) == 0
+    def check(teamId: Int): Boolean = (roundId == roundIdQuarterFinal &&
+      Seq(
+        (se: SeasonEpisode) => se.losingTeamId,
+        (se: SeasonEpisode) => se.winningTeamId
+      ).forall(f =>
+        getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes, se => f(se).contains(teamId)) <= 1
+      ))
+      || getSeasonEpisodeCountInPreviousEpisodes(episodeId, seasonEpisodes,
+          se => se.team1Id.contains(teamId) || se.team2Id.contains(teamId)) == 0
 
-      val teamIdsToShow = teamIds.filter(check)
+    val teamIdsToShow = teamIds.filter(check)
 
-      if (teamIdsToShow.nonEmpty)
-        new TeamManager(stat).getList(Some(s"id IN (${teamIdsToShow.mkString(",")})"))
-      else
-        Seq.empty
-    }.getOrElse(Seq.empty)
+    if (teamIdsToShow.nonEmpty)
+      new TeamManager(stat).getList(Some(s"id IN (${teamIdsToShow.mkString(",")})"))
+    else
+      Seq.empty
   }
 
   private def getSeasonEpisodeTableRow(seasonEpisode: SeasonEpisode, teamList: Seq[Team],
@@ -125,7 +124,7 @@ object SeasonEpisodeHtmlBuilder {
 
     val isTeam1Losing = equalsPure(seasonEpisode.team1Id, seasonEpisode.losingTeamId)
     val isTeam2Losing = equalsPure(seasonEpisode.team2Id, seasonEpisode.losingTeamId)
-    val isFirstRound = seasonEpisode.roundId.contains(roundIdFirstRound)
+    val isFirstRound = seasonEpisode.roundId == roundIdFirstRound
     val losingScoreNotBelowThreshold = seasonEpisode.losingScore.exists(_ >= losingScoreThreshold)
 
     val cssLosingScore1 = isFirstRound && losingScoreNotBelowThreshold && isTeam1Losing
@@ -142,7 +141,7 @@ object SeasonEpisodeHtmlBuilder {
       s"<td$cssWinnerAttr2$cssKnockedOutAttr2>${getTeamDescription(team2, cityList)}</td>" +
       s"<td$cssLosingScoreAttr1>${getStringFromOption(seasonEpisode.score1.map(_.toString))}</td>" +
       s"<td$cssLosingScoreAttr2>${getStringFromOption(seasonEpisode.score2.map(_.toString))}</td>" +
-      s"<td>${getStringFromOption(seasonEpisode.roundId.flatMap(roundIdNameMap.get))}</td>" +
+      s"<td>${getStringFromOption(roundIdNameMap.get(seasonEpisode.roundId))}</td>" +
       "<td><input type=\"button\" value=\"Manage\" " +
       s"onclick=\"goToManageSeasonEpisode(${seasonEpisode.episodeId})\"></td></tr>\n"
   }
@@ -171,9 +170,8 @@ object SeasonEpisodeHtmlBuilder {
     (for {
       losingTeamId <- seasonEpisode.losingTeamId
       losingScore <- seasonEpisode.losingScore
-      roundId <- seasonEpisode.roundId
     } yield
-      roundId match {
+      seasonEpisode.roundId match {
         case `roundIdFirstRound` => losingScore < losingScoreThreshold ||
           (losingScore == losingScoreThreshold && teamIdsRepechage.length == 4 && !teamIdsRepechage.contains(losingTeamId))
         case `roundIdQuarterFinal` => getSeasonEpisodeCountInPreviousEpisodes(seasonEpisode.episodeId,
@@ -184,43 +182,40 @@ object SeasonEpisodeHtmlBuilder {
   private def handleUpdateSeasonEpisode(seasonEpisode: SeasonEpisode, stat: Statement): Unit = {
     val seasonId = seasonEpisode.seasonId
     val episodeId = seasonEpisode.episodeId
-    val seasonEpisodeEnriched = withHelpFields(seasonEpisode, stat)
-    val maybeRoundId = seasonEpisodeEnriched.roundId
-    val maybeWinningTeamId = seasonEpisodeEnriched.winningTeamId
+    val roundId = seasonEpisode.roundId
+    val maybeWinningTeamId = seasonEpisode.winningTeamId
 
-    maybeRoundId.foreach { rId =>
-      lazy val episodesForRound = getEpisodesForRound(seasonId, rId, stat)
-      lazy val allEpisodesFinished = episodesForRound.forall(_.date.nonEmpty)
-      val strManager = SeasonTeamRoundManager(stat)
+    lazy val episodesForRound = getEpisodesForRound(seasonId, roundId, stat)
+    lazy val allEpisodesFinished = episodesForRound.forall(_.date.nonEmpty)
+    val strManager = SeasonTeamRoundManager(stat)
 
-      def doHandleWinner(teamId: Int) = rId != roundIdQuarterFinal ||
-        getSeasonEpisodeCountInPreviousEpisodes(episodeId, episodesForRound, _.winningTeamId.contains(teamId)) == 1
+    def doHandleWinner(teamId: Int) = roundId != roundIdQuarterFinal ||
+      getSeasonEpisodeCountInPreviousEpisodes(episodeId, episodesForRound, _.winningTeamId.contains(teamId)) == 1
 
-      rId match {
-        case `roundIdFirstRound` if allEpisodesFinished =>
-          val losingScoreThreshold = getLosingScoreThreshold(episodesForRound)
-          val seasonTeamRounds = episodesForRound.collect {
-            case se if se.losingScore.exists(_ >= losingScoreThreshold) || se.isLoserInRepechage =>
-             se.losingTeamId.map(SeasonTeamRound(seasonId, _, roundIdRepechage))
-          }.flatten
+    roundId match {
+      case `roundIdFirstRound` if allEpisodesFinished =>
+        val losingScoreThreshold = getLosingScoreThreshold(episodesForRound)
+        val seasonTeamRounds = episodesForRound.collect {
+          case se if se.losingScore.exists(_ >= losingScoreThreshold) || se.isLoserInRepechage =>
+           se.losingTeamId.map(SeasonTeamRound(seasonId, _, roundIdRepechage))
+        }.flatten
 
-          strManager.insertMany(seasonTeamRounds)
-        case `roundIdRepechage` if allEpisodesFinished =>
-          val teamIdsInRound = strManager.getTeamIds(seasonId, rId)
-          val teamIdsInEpisodes = episodesForRound.flatMap(se => Seq(se.team1Id, se.team2Id).flatten)
+        strManager.insertMany(seasonTeamRounds)
+      case `roundIdRepechage` if allEpisodesFinished =>
+        val teamIdsInRound = strManager.getTeamIds(seasonId, roundId)
+        val teamIdsInEpisodes = episodesForRound.flatMap(se => Seq(se.team1Id, se.team2Id).flatten)
 
-          val strToDelete = teamIdsInRound.diff(teamIdsInEpisodes).map(SeasonTeamRound(seasonId, _, rId))
+        val strToDelete = teamIdsInRound.diff(teamIdsInEpisodes).map(SeasonTeamRound(seasonId, _, roundId))
 
-          strManager.deleteMany(strToDelete)
-        case _ => ()
-      }
-
-      for {
-        teamId <- maybeWinningTeamId if doHandleWinner(teamId)
-        roundIdWinner <- roundIdWinnerMap.get(rId)
-        str = SeasonTeamRound(seasonId, teamId, roundIdWinner)
-      } strManager.insert(str)
+        strManager.deleteMany(strToDelete)
+      case _ => ()
     }
+
+    for {
+      teamId <- maybeWinningTeamId if doHandleWinner(teamId)
+      roundIdWinner <- roundIdWinnerMap.get(roundId)
+      str = SeasonTeamRound(seasonId, teamId, roundIdWinner)
+    } strManager.insert(str)
   }
 
   private def getSeasonEpisodeCountInPreviousEpisodes(episodeId: Int, seasonEpisodes: Seq[SeasonEpisode],

@@ -50,9 +50,17 @@ class SeasonEpisodeManager(stat: Statement) {
     s"WHERE seasonid = ${seasonEpisode.seasonId} AND episodeid = ${seasonEpisode.episodeId}")
 
   private def getResultSet(seasonId: Int, episodeId: Option[Int]): ResultSet =
-    stat.executeQuery("SELECT seasonid, episodeid, team1id, team2id, score1, score2, \"date\", " + 
-      "isteam1win, isloserinrepechage FROM seasonepisode " +
-      s"WHERE seasonid = $seasonId${getStringFromOption(episodeId.map(id => s" AND episodeid = $id"))}")
+    stat.executeQuery(
+      s"""
+        SELECT se.seasonid, se.episodeid, se.team1id, se.team2id, se.score1, se.score2, se.\"date\",
+         se.isteam1win, se.isloserinrepechage, e.roundid,
+         ${getSelectForHelpField("team1id", "team2id", "winningteamid")},
+         ${getSelectForHelpField("team2id", "team1id", "losingteamid")},
+         ${getSelectForHelpField("score2", "score1", "losingscore")}
+         FROM seasonepisode se JOIN episode e ON se.episodeid = e.id
+         WHERE se.seasonid = $seasonId${getStringFromOption(episodeId.map(id => s" AND se.episodeid = $id"))}
+        """.stripMargin
+    )
 
   private def getSeasonEpisodeFromResultSet(rs: ResultSet): SeasonEpisode =
     SeasonEpisode(
@@ -64,8 +72,15 @@ class SeasonEpisodeManager(stat: Statement) {
       getOptionalIntFromResultSet(rs, "score2"),
       Option(rs.getDate("date")).map(_.toLocalDate),
       rs.getBoolean("isteam1win"),
-      rs.getBoolean("isloserinrepechage")
+      rs.getBoolean("isloserinrepechage"),
+      rs.getInt("roundid"),
+      getOptionalIntFromResultSet(rs, "winningteamid"),
+      getOptionalIntFromResultSet(rs, "losingteamid"),
+      getOptionalIntFromResultSet(rs, "losingscore")
     )
+
+  private def getSelectForHelpField(colTeam1Win: String, colTeam2Win: String, alias: String): String =
+    s"CASE WHEN se.\"date\" IS NOT NULL THEN CASE WHEN se.isteam1win THEN se.$colTeam1Win ELSE se.$colTeam2Win END END $alias"
 
   private def getOptionalIntFromResultSet(rs: ResultSet, colName: String): Option[Int] =
     Option(rs.getInt(colName)).filterNot(_ => rs.wasNull())
